@@ -1,4 +1,4 @@
-"""Docking Results Explorer | Sanchit Kumar Rai | 0.4"""
+"""Docking Results Explorer | Sanchit Kumar Rai | 0.4.1"""
 import csv
 import json
 import hashlib
@@ -90,6 +90,36 @@ class Workspace:
             raise RuntimeError("PyMOL rejected {} for {}".format(value, key))
         row[kind] = value
         self.record(kind, [row["path"], value])
+
+    def resolve(self, name):
+        text = name.strip().casefold()
+        if text in self.rows:
+            return text
+        matches = []
+        for key, row in self.rows.items():
+            path = Path(row["path"])
+            if text and text in (path.name.casefold(), path.stem.casefold(),
+                                 row.get("alias", "").casefold(), key.casefold()):
+                matches.append(key)
+        if not matches:
+            raise ValueError("No DRE file named " + name)
+        if len(matches) > 1:
+            raise ValueError("Ambiguous name. Use an object ID: " + ", ".join(matches))
+        return matches[0]
+
+    def easy_compare(self, mode, first="", second=""):
+        if first or second:
+            if not first or not second:
+                raise ValueError("Enter two filenames separated by a comma")
+            ids = [self.resolve(first), self.resolve(second)]
+        else:
+            enabled = set(self.cmd.get_names("objects", enabled_only=1))
+            ids = [k for k in self.rows if k in enabled]
+            if len(ids) != 2:
+                raise ValueError("Tick exactly two files or specify both names")
+            if self.comparison and set(ids) == set(self.comparison["pair"]):
+                ids = self.comparison["pair"]
+        self.compare(ids[0], ids[1], mode)
 
     def compare(self, first, second, mode="grid"):
         """Compare two tracked objects in grid or overlay mode."""
@@ -261,7 +291,24 @@ def __init_plugin__(app=None):
     from pymol import cmd
     from pymol.plugins import addmenuitemqt
     ws=Workspace(cmd)
+    def sync():
+        if window is not None:
+            from pymol.Qt import QtCore
+            QtCore.QMetaObject.invokeMethod(window.dre_sync, "click", QtCore.Qt.QueuedConnection)
+
+    def grid(first="", second=""):
+        ws.easy_compare("grid", first, second)
+        sync()
+
+    def overlay(first="", second=""):
+        ws.easy_compare("overlay", first, second)
+        sync()
+
+    def end():
+        ws.end_compare()
+        sync()
+
     addmenuitemqt('Docking Results Explorer',panel)
-    for name,fn in dict(compare=ws.compare,end_compare=ws.end_compare,edit=ws.edit,style=ws.style,visible=ws.visible,forget=ws.forget,panel=panel,load=ws.add,focus=ws.focus,note=ws.annotate,
+    for name,fn in dict(grid=grid,overlay=overlay,end=end,compare=ws.compare,end_compare=ws.end_compare,edit=ws.edit,style=ws.style,visible=ws.visible,forget=ws.forget,panel=panel,load=ws.add,focus=ws.focus,note=ws.annotate,
         view=ws.bookmark,save=ws.save,open=ws.restore,report=ws.report).items():
         cmd.extend('dre_'+name,fn)

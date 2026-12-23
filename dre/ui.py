@@ -44,7 +44,7 @@ def build(ws):
     host = next((w for w in Q.QApplication.topLevelWidgets()
                  if isinstance(w, Q.QMainWindow) and "pymol" in w.windowTitle().lower()), None)
     if host is not None:
-        shell = Q.QDockWidget("DRE  /  Structures    0.4", host)
+        shell = Q.QDockWidget("DRE  /  Structures    0.4.1", host)
         shell.setObjectName("DREWorkspace")
         shell.setStyleSheet("QDockWidget#DREWorkspace {color:#eef3fa;background:#22262d} QDockWidget#DREWorkspace::title {background:#323840;padding:5px}")
         shell.setAllowedAreas(Qt.LeftDockWidgetArea | Qt.RightDockWidgetArea)
@@ -146,6 +146,25 @@ def build(ws):
     def key(item):
         return item.data(0, Qt.UserRole)
 
+    def targets():
+        selected = [key(i) for i in grid.selectedItems()]
+        if len(selected) == 2:
+            return selected
+        return [key(grid.topLevelItem(i)) for i in range(grid.topLevelItemCount())
+                if grid.topLevelItem(i).checkState(0) == Qt.Checked]
+
+    def hint():
+        ids = targets()
+        if len(ids) == 2:
+            names = [ws.rows[k]["alias"] or Path(ws.rows[k]["path"]).name for k in ids]
+            pair_info.setText("Compare: " + " / ".join(names))
+        else:
+            pair_info.setText("Tick exactly 2 files, then click Grid")
+        if ws.comparison:
+            pair_info.setText(ws.comparison["mode"].title() + "  ·  " + pair_info.text())
+
+    grid.itemSelectionChanged.connect(hint)
+
     def refresh(*unused):
         selected = {key(i) for i in grid.selectedItems()}
         enabled = set(ws.cmd.get_names("objects", enabled_only=1))
@@ -168,11 +187,7 @@ def build(ws):
         finally:
             grid.blockSignals(False)
         active = ws.comparison
-        if active:
-            names = [ws.rows[k]["alias"] or Path(ws.rows[k]["path"]).name for k in active["pair"]]
-            pair_info.setText(active["mode"].title() + "   |   " + "  /  ".join(names))
-        else:
-            pair_info.setText("Ctrl-click two filenames to compare")
+        hint()
         swap.setEnabled(bool(active and active["mode"] == "grid"))
         restore.setEnabled(bool(active))
         empty.setText("No matches. Try a shorter search." if ws.rows else
@@ -273,6 +288,7 @@ def build(ws):
             ws.cmd.png(path)
 
     def changed(item, column):
+        grid.clearSelection()
         k = key(item)
         state = "on" if item.checkState(0) == Qt.Checked else "off"
         try:
@@ -327,17 +343,18 @@ def build(ws):
 
     button(top, "Import folder", "Add files from a folder", lambda: choose(ws.add),
            Q.QStyle.SP_DirOpenIcon).setObjectName("primary")
-    button(top, "", "Refresh visibility", refresh, Q.QStyle.SP_BrowserReload).setFixedWidth(32)
+    shell.dre_sync = button(top, "", "Refresh visibility", refresh, Q.QStyle.SP_BrowserReload)
+    shell.dre_sync.setFixedWidth(32)
     dropdown(top, "File", [("Save project", lambda: choose(ws.save)),
                            ("Open project", lambda: choose(ws.restore)),
                            ("Export report", lambda: choose(ws.report)),
                            ("Export PNG", png), ("Workspace summary", summary)])
     def compare(mode):
-        ids = [key(i) for i in grid.selectedItems()]
-        if ws.comparison and (len(ids) < 2 or set(ids) == set(ws.comparison["pair"])):
-            ids = ws.comparison["pair"]
+        ids = targets()
         if len(ids) != 2:
-            raise ValueError("Ctrl-click two filenames to compare")
+            raise ValueError("Tick exactly two listed files, then click Grid or Overlay.")
+        if ws.comparison and set(ids) == set(ws.comparison["pair"]):
+            ids = ws.comparison["pair"]
         ws.compare(ids[0], ids[1], mode)
 
     def reverse():

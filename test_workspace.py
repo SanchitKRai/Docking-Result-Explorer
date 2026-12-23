@@ -123,6 +123,27 @@ class Tests(TestCase):
         self.c.get_setting_int.side_effect = lambda name, *args: {
             "grid_max": 5, "grid_mode": 0, "grid_slot": -1}[name]
 
+    def test_easy_names(self):
+        self.prepare_pair()
+        self.w.rows["other"].update(path="water.pdb", alias="Demo")
+        self.w.easy_compare("grid", "WATER", "sample.pdb")
+        self.assertEqual(self.w.comparison["pair"], ("other","dre_item"))
+        self.assertEqual(self.w.resolve("demo"), "other")
+
+    def test_easy_checked(self):
+        self.prepare_pair()
+        self.c.get_names.side_effect = lambda *a, **kw: ["other","dre_item"]
+        self.w.easy_compare("overlay")
+        self.assertEqual(self.w.comparison["mode"], "overlay")
+
+    def test_easy_ambiguous(self):
+        self.prepare_pair()
+        with self.assertRaises(ValueError):
+            self.w.easy_compare("grid", "sample", "other")
+        with self.assertRaises(ValueError):
+            self.w.easy_compare("grid")
+        self.c.set.assert_not_called()
+
     def test_grid_overlay_swap(self):
         self.prepare_pair()
         self.w.compare("dre_item", "other")

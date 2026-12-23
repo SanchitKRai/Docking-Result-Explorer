@@ -1,4 +1,4 @@
-# Docking Results Explorer 0.4
+# Docking Results Explorer 0.4.1
 Sanchit Kumar Rai · PyMOL companion plugin
 
 Browse structures, organize a local collection and save your workspace alongside a shareable inventory. DRE runs independently of [PyMOLish](https://github.com/adrian-jasinski/pymolish). It does not parse docking scores or rank compounds.
@@ -10,7 +10,17 @@ Save your PyMOL session and DRE project before upgrading. Uninstall the older dr
 
 ## Visual comparison in 0.4
 
-Ctrl-click two filenames, then choose **Grid**. PyMOL uses one camera for both slots. Rotate or zoom once to inspect both. **Swap** exchanges their positions. **Overlay** displays the same pair at their original coordinates without alignment or coordinate changes. Use File > Export PNG for the current viewport.
+Tick exactly two files in the current list and click **Grid** or **Overlay**. Two highlighted rows take priority. Toggling a checkbox clears row selection. The panel previews the pair.
+
+Alternatively use these PyMOL commands:
+
+    dre_grid water, oxygen
+    dre_overlay water, oxygen
+    dre_end
+
+Names accept a filename with or without extension, alias or object ID. With no arguments dre_grid and dre_overlay use exactly two visible DRE objects across the entire workspace, including rows hidden by search.
+
+ PyMOL uses one camera for both slots. Rotate or zoom once to inspect both. **Swap** exchanges their positions. **Overlay** displays the same pair at their original coordinates without alignment or coordinate changes. Use File > Export PNG for the current viewport.
 
 **End** restores the camera, visibility and grid settings captured at the start. Colors and representations you choose during comparison remain in place. Focus, importing or untracking also ends a comparison. Closing the panel alone leaves the scene active. Reopen it or run dre_end_compare to restore it. End before saving a PyMOL session. Comparison state is temporary.
 
