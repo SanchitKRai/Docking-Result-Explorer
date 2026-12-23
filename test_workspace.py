@@ -205,6 +205,45 @@ class Tests(TestCase):
         self.f.write_text('different')
         with self.assertRaises(ValueError):
             Workspace(self.c).restore(self.p/'p.json')
+    def test_portable_move(self):
+        from zipfile import ZipFile
+        import json, hashlib
+        self.w.annotate("dre_item", "checked note")
+        self.w.rows["hidden"] = dict(self.w.rows["dre_item"], note="private text")
+        self.w.pack(self.p, ["dre_item"])
+        self.f.rename(self.p / "moved.pdb")
+        dest = self.p / "other"
+        with ZipFile(next(self.p.glob("*.zip"))) as z:
+            self.assertIsNone(z.testzip())
+            z.extractall(dest)
+        raw = (dest / "project.json").read_text(encoding="utf8")
+        self.assertNotIn("private text", raw)
+        self.assertNotIn(str(self.p), str(json.loads(raw)))
+        for line in (dest / "SHA256SUMS.txt").read_text().splitlines():
+            sha, name = line.split("  ", 1)
+            self.assertEqual(hashlib.sha256((dest/name).read_bytes()).hexdigest(),sha)
+        restored = Workspace(self.c)
+        restored.restore(dest / "project.json")
+        self.assertEqual(restored.rows["dre_item"]["note"], "checked note")
+        self.assertEqual(len(restored.rows),1)
+
+    def test_portable_changed(self):
+        self.f.write_text("changed")
+        with self.assertRaises(ValueError):
+            self.w.pack(self.p)
+        self.assertFalse(list(self.p.glob("*.zip")))
+
+    def test_portable_empty(self):
+        with self.assertRaises(ValueError):
+            self.w.pack(self.p, [])
+
+    def test_portable_traversal(self):
+        import json
+        f = self.p / "project.json"
+        f.write_text(json.dumps(dict(portable=True, version=1, items=[dict(path="../bad.pdb")])))
+        with self.assertRaisesRegex(ValueError, "outside"):
+            Workspace(self.c).restore(f)
+
     def test_reports(self):
         self.w.annotate('dre_item','=1+1<script>')
         self.w.report(self.p)

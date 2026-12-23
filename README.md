@@ -1,4 +1,4 @@
-# Docking Results Explorer 0.4.1
+# Docking Results Explorer 0.5
 Sanchit Kumar Rai · PyMOL companion plugin
 
 Browse structures, organize a local collection and save your workspace alongside a shareable inventory. DRE runs independently of [PyMOLish](https://github.com/adrian-jasinski/pymolish). It does not parse docking scores or rank compounds.
@@ -8,7 +8,17 @@ Extract the outer archive. If building from GitHub, run python build.py from the
 
 Save your PyMOL session and DRE project before upgrading. Uninstall the older dre plugin and restart. In Plugin Manager choose Install New Plugin and select dre.zip. Restart PyMOL and enter dre_panel. The panel docks in a detected PyMOL main window or opens separately.
 
-## Visual comparison in 0.4
+## Portable reports in 0.5
+
+Tick the files you want, then choose **File > Export checked ZIP** and a destination folder. Only checked rows in the current search results are included. Row highlights do not affect this export. The command **dre_pack C:/example/reports** exports all visible DRE objects, including those excluded by search.
+
+The timestamped ZIP contains copies of original structures, project.json with relative paths, inventory.html, inventory.csv, SHA256SUMS.txt and an Excel workbook if openpyxl is available in PyMOL. The HTML works offline and can be printed to PDF. The export checks each source against its original checksum and stops if the source has changed.
+
+Extract the whole ZIP to a new folder and open project.json in a fresh DRE 0.5 session. Keep the extracted files together. DRE restores saved notes, labels, collections, tags, favorites, camera bookmarks and DRE display choices. It does not capture live coordinate edits, temporary comparisons or manual PyMOL styling. Save a PyMOL session separately for that.
+
+Before sharing, review the original structures and all annotations. The portable project omits previous activity history and original directory paths. **File > Export all reports** still writes the full local inventory and project with absolute paths and history.
+
+## Visual comparison
 
 Tick exactly two files in the current list and click **Grid** or **Overlay**. Two highlighted rows take priority. Toggling a checkbox clears row selection. The panel previews the pair.
 

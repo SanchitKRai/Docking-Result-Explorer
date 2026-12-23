@@ -1,4 +1,4 @@
-"""Docking Results Explorer | Sanchit Kumar Rai | 0.4.1"""
+"""Docking Results Explorer | Sanchit Kumar Rai | 0.5"""
 import csv
 import json
 import hashlib
@@ -209,6 +209,13 @@ class Workspace:
         data=json.loads(Path(path).read_text(encoding='utf8'))
         if data['version']!=1:
             raise ValueError('Unsupported project version')
+        if data.get("portable"):
+            root = Path(path).resolve().parent
+            for row in data["items"]:
+                source = (root / row["path"]).resolve()
+                if root not in source.parents:
+                    raise ValueError("Structure outside project folder")
+                row["path"] = str(source)
         for r in data['items']:
             f=Path(r['path'])
             if not f.is_file() or digest(f)!=r['sha256']:
@@ -226,21 +233,89 @@ class Workspace:
         self.history=data['history']
         self.record('restore',str(path))
 
+    def pack(self, folder, keys=None):
+        """Create a standalone ZIP of visible structures or explicitly checked rows."""
+        from tempfile import TemporaryDirectory
+        from zipfile import ZipFile, ZIP_DEFLATED
+        from shutil import copyfile
+        if keys is None:
+            enabled = set(self.cmd.get_names("objects", enabled_only=1))
+            keys = [k for k in self.rows if k in enabled]
+        if not keys:
+            raise ValueError("Tick at least one file to export")
+        target = Path(folder).expanduser()
+        target.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(timezone.utc)
+        archive = target / stamp.strftime("DRE-%Y%m%d-%H%M%S-%f.zip")
+        subset = Workspace(self.cmd)
+        with TemporaryDirectory(dir=target) as temp:
+            root = Path(temp)
+            for i, k in enumerate(keys, 1):
+                row = dict(self.rows[k])
+                source = Path(row["path"])
+                rel = Path("structures") / str(i) / source.name
+                (root / rel).parent.mkdir(parents=True)
+                copyfile(source, root / rel)
+                if digest(root / rel) != row["sha256"]:
+                    raise ValueError("Source changed since import: " + source.name)
+                row["path"] = rel.as_posix()
+                subset.rows[k] = row
+            subset.record("portable_export", list(keys))
+            subset.report(root)
+            project = root / "project.json"
+            data = json.loads(project.read_text(encoding="utf8"))
+            data.update(portable=True, dre_version="0.5", exported_utc=stamp.isoformat())
+            project.write_text(json.dumps(data, indent=2), encoding="utf8")
+            (root / "README.txt").write_text(
+                "DRE 0.5 | " + stamp.isoformat() + chr(10) +
+                "Open inventory.html in a browser. To restore, extract the full archive, "
+                "then use File > Open project in a fresh DRE 0.5 session and select project.json. "
+                "Keep the structures folder alongside it. Only open trusted projects.", encoding="utf8")
+            files = sorted(f for f in root.rglob("*") if f.is_file())
+            manifest = root / "SHA256SUMS.txt"
+            manifest.write_text("".join(digest(f)+"  "+f.relative_to(root).as_posix()+chr(10)
+                                        for f in files), encoding="utf8")
+            staged = root / "bundle.zip"
+            with ZipFile(staged, "w", ZIP_DEFLATED) as z:
+                for f in files + [manifest]:
+                    z.write(f, f.relative_to(root).as_posix())
+            with ZipFile(staged) as z:
+                if z.testzip() is not None:
+                    raise ValueError("Archive verification failed")
+            staged.rename(archive)
+        self.record("export", [archive.name, list(keys)])
+        message = "Saved {} structures to {}".format(len(keys), archive)
+        print(message)
+        return message
+
     def report(self,folder):
         dest=Path(folder)
         dest.mkdir(parents=True,exist_ok=True)
-        table=[['Object','Structure','Note','Alias','Collection','Tags','Favorite','SHA-256']]
-        table.extend([k,Path(r['path']).name,r['note'],r['alias'],r['collection'],r['tags'],str(r['favorite']),r['sha256']] for k,r in self.rows.items())
+        table=[['Object','Structure','Note','Alias','Collection','Tags','Favorite','Representation','Color','SHA-256']]
+        table.extend([k,Path(r['path']).name,r['note'],r['alias'],r['collection'],r['tags'],str(r['favorite']),r['representation'],r['color'],r['sha256']] for k,r in self.rows.items())
         safe=[[("'" + v if v.lstrip().startswith(('=','+','-','@')) else v) for v in row] for row in table]
         with (dest/'inventory.csv').open('w',newline='',encoding='utf-8-sig') as h:
             csv.writer(h).writerows(safe)
-        html="""<!doctype html><meta charset=utf-8><title>DRE inventory</title>
-        <style>body{margin:6%;font:16px system-ui;color:#18304a}table{border-collapse:collapse;width:100%}
-        td{padding:14px;border-bottom:1px solid #dae3eb}tr:first-child{background:#18304a;color:white}
-        td:last-child{font:12px monospace;overflow-wrap:anywhere;max-width:200px}</style>
-        <small>DRE / WORKSPACE</small><h1>Structure inventory</h1><table>"""
-        html+=''.join('<tr>'+''.join('<td>'+escape(v)+'</td>' for v in row)+'</tr>' for row in table)
-        (dest/'inventory.html').write_text(html+'</table>',encoding='utf8')
+        html = """<!doctype html><html lang="en"><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>DRE structure inventory</title><style>
+        body{background:#f5f8fb;color:#18334a;font:16px/1.55 system-ui;margin:5% auto;width:90%;max-width:1050px}
+        small{color:#14695f;font-weight:700;letter-spacing:.09em}h1,h2{margin:.25em 0}
+        article{background:white;padding:1.3em;border:1px solid #d9e4eb;border-radius:10px;
+        margin:1em 0;break-inside:avoid;overflow-wrap:anywhere}
+        p{white-space:pre-wrap}code{font-size:12px;color:#46637a}
+        @media print{body{width:100%;margin:0;background:white;font-size:11pt}}</style>
+        <small>DRE 0.5 / STRUCTURE INVENTORY</small><h1>Workspace report</h1>"""
+        html += "{} structures · {} favorites · {}".format(len(self.rows),
+            sum(bool(r["favorite"]) for r in self.rows.values()),
+            datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
+        for values in table[1:]:
+            obj,name,note,alias,group,tags,fav,rep,color,sha = map(escape,values)
+            html += f"<article><small>{obj} · {name}</small><h2>{alias or name}</h2>"
+            html += f"Collection: {group or '—'} · Tags: {tags or '—'} · Favorite: {fav}"
+            html += f"<br>Representation: {rep or 'Default'} · Color: {color or 'Default'}"
+            html += f"<p>{note}</p><code>SHA-256 {sha}</code></article>"
+        (dest/'inventory.html').write_text(html+'</html>', encoding='utf8')
         self.save(dest/'project.json')
         try:
             from openpyxl import Workbook
@@ -250,9 +325,14 @@ class Workspace:
         sheet=book.active
         for row in safe:
             sheet.append(row)
-        sheet.freeze_panes='A2'
+        from openpyxl.styles import Font, PatternFill
+        sheet.title = "Structures"
+        for cell in sheet[1]:
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill("solid", fgColor="18334A")
+        sheet.freeze_panes='A2' 
         sheet.auto_filter.ref=sheet.dimensions
-        for col,width in zip('ABCDEFGH',[18,35,55,24,24,24,14,70]):
+        for col,width in zip('ABCDEFGHIJ',[18,35,55,24,24,24,14,22,16,70]):
             sheet.column_dimensions[col].width=width
         book.save(dest/'inventory.xlsx')
         return 'CSV, HTML, JSON and XLSX saved.'
@@ -309,6 +389,6 @@ def __init_plugin__(app=None):
         sync()
 
     addmenuitemqt('Docking Results Explorer',panel)
-    for name,fn in dict(grid=grid,overlay=overlay,end=end,compare=ws.compare,end_compare=ws.end_compare,edit=ws.edit,style=ws.style,visible=ws.visible,forget=ws.forget,panel=panel,load=ws.add,focus=ws.focus,note=ws.annotate,
+    for name,fn in dict(pack=ws.pack,grid=grid,overlay=overlay,end=end,compare=ws.compare,end_compare=ws.end_compare,edit=ws.edit,style=ws.style,visible=ws.visible,forget=ws.forget,panel=panel,load=ws.add,focus=ws.focus,note=ws.annotate,
         view=ws.bookmark,save=ws.save,open=ws.restore,report=ws.report).items():
         cmd.extend('dre_'+name,fn)

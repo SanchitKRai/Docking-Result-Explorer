@@ -44,7 +44,7 @@ def build(ws):
     host = next((w for w in Q.QApplication.topLevelWidgets()
                  if isinstance(w, Q.QMainWindow) and "pymol" in w.windowTitle().lower()), None)
     if host is not None:
-        shell = Q.QDockWidget("DRE  /  Structures    0.4.1", host)
+        shell = Q.QDockWidget("DRE  /  Structures    0.5", host)
         shell.setObjectName("DREWorkspace")
         shell.setStyleSheet("QDockWidget#DREWorkspace {color:#eef3fa;background:#22262d} QDockWidget#DREWorkspace::title {background:#323840;padding:5px}")
         shell.setAllowedAreas(Qt.LeftDockWidgetArea | Qt.RightDockWidgetArea)
@@ -282,6 +282,16 @@ def build(ws):
             if result:
                 Q.QMessageBox.information(shell, "DRE", result)
 
+    def export_checked():
+        ids = [key(grid.topLevelItem(i)) for i in range(grid.topLevelItemCount())
+               if grid.topLevelItem(i).checkState(0) == Qt.Checked]
+        if not ids:
+            raise ValueError("Tick at least one listed file")
+        folder = Q.QFileDialog.getExistingDirectory(shell,
+            "Export {} checked files with original structures and notes".format(len(ids)))
+        if folder:
+            Q.QMessageBox.information(shell, "Portable report", ws.pack(folder, ids))
+
     def png():
         path = Q.QFileDialog.getSaveFileName(shell, "Export viewport", "view.png", "PNG (*.png)")[0]
         if path:
@@ -347,7 +357,8 @@ def build(ws):
     shell.dre_sync.setFixedWidth(32)
     dropdown(top, "File", [("Save project", lambda: choose(ws.save)),
                            ("Open project", lambda: choose(ws.restore)),
-                           ("Export report", lambda: choose(ws.report)),
+                           ("Export checked ZIP", export_checked),
+                           ("Export all reports", lambda: choose(ws.report)),
                            ("Export PNG", png), ("Workspace summary", summary)])
     def compare(mode):
         ids = targets()
