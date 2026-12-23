@@ -9,7 +9,7 @@ def build(ws):
     host = next((w for w in Q.QApplication.topLevelWidgets()
                  if isinstance(w, Q.QMainWindow) and "pymol" in w.windowTitle().lower()), None)
     if host is not None:
-        shell = Q.QDockWidget("DRE  /  Structures    0.2.1", host)
+        shell = Q.QDockWidget("DRE  /  Structures    0.3", host)
         shell.setObjectName("DREWorkspace")
         shell.setStyleSheet("QDockWidget#DREWorkspace {color:#eef3fa;background:#22262d} QDockWidget#DREWorkspace::title {background:#323840;padding:5px}")
         shell.setAllowedAreas(Qt.LeftDockWidgetArea | Qt.RightDockWidgetArea)
@@ -29,6 +29,12 @@ def build(ws):
                     run(lambda: ws.add(url.toLocalFile()))
             event.acceptProposedAction()
 
+    if host is not None:
+        def theme_tab():
+            for bar in host.findChildren(Q.QTabBar):
+                if any(bar.tabText(i) == shell.windowTitle() for i in range(bar.count())):
+                    bar.setStyleSheet("QTabBar {background:#22262d} QTabBar::tab {background:#303944;color:#eaf3fa;padding:5px} QTabBar::tab:selected {background:#245987}")
+        shell.visibilityChanged.connect(lambda *_: QtCore.QTimer.singleShot(0, theme_tab))
     body = Body()
     body.setAcceptDrops(True)
     body.setAttribute(Qt.WA_StyledBackground, True)
@@ -44,6 +50,8 @@ def build(ws):
     QTreeWidget::item {height:27px}
     QHeaderView::section,QPushButton,QToolButton {background:#333b47;color:white;padding:5px;border:0}
     QToolButton:hover,QPushButton:hover {background:#396591}
+    QToolButton {padding-right:15px}
+    QToolButton::menu-indicator {subcontrol-position:center right;right:3px}
     QPushButton#primary {background:#23669c}
     """)
     layout = Q.QVBoxLayout(body)
@@ -52,7 +60,9 @@ def build(ws):
     top = Q.QHBoxLayout()
     layout.addLayout(top)
     search = Q.QLineEdit()
-    search.setPlaceholderText("Search files, objects or notes")
+    search.setPlaceholderText("Search   ·   tag:demo  format:pdb")
+    search.setToolTip("Combine name:, group:, tag:, format:, object:, note: and fav:yes")
+    search.setClearButtonEnabled(True)
     layout.addWidget(search)
     grid = Q.QTreeWidget()
     grid.setRootIsDecorated(False)
@@ -104,12 +114,13 @@ def build(ws):
             grid.clear()
             for k, r in ws.rows.items():
                 name = Path(r["path"]).name
-                if query not in " ".join([k, name, r["note"]]).casefold():
+                if not ws.matches(k, query):
                     continue
-                item = Q.QTreeWidgetItem([name, r["note"]])
+                label = ("★ " if r["favorite"] else "") + (r["alias"] or name)
+                item = Q.QTreeWidgetItem([label, r["note"]])
                 item.setData(0, Qt.UserRole, k)
                 item.setToolTip(0, k + "\n" + r["path"] + "\nSHA-256 " + r["sha256"])
-                item.setToolTip(1, r["note"])
+                item.setToolTip(1, r["note"] + chr(10) + r["collection"] + chr(10) + r["tags"])
                 item.setCheckState(0, Qt.Checked if k in enabled else Qt.Unchecked)
                 grid.addTopLevelItem(item)
                 item.setSelected(k in selected)
@@ -142,6 +153,51 @@ def build(ws):
                 ws.forget(k)
             else:
                 ws.visible(k, state)
+
+    def keys():
+        result = [key(i) for i in grid.selectedItems()]
+        if not result:
+            raise ValueError("Select at least one structure")
+        return result
+
+    def edit(field):
+        ids = [current()] if field == "alias" else keys()
+        if field == "favorite":
+            value = not all(ws.rows[k]["favorite"] for k in ids)
+        else:
+            initial = ws.rows[ids[0]][field] if len(ids) == 1 else ""
+            value, ok = Q.QInputDialog.getText(shell, "Edit {} item(s)".format(len(ids)),
+                                              field.title(), text=initial)
+            if not ok:
+                return
+        for k in ids:
+            ws.edit(k, field, value)
+
+    def display(kind, values):
+        ids = keys()
+        value, ok = Q.QInputDialog.getItem(shell, "Display", kind.title(), values, 0, False)
+        if ok:
+            for k in ids:
+                ws.style(k, kind, value)
+
+    def details():
+        k = current()
+        row = ws.rows[k]
+        data = dict(file=row["path"], object=k, **ws.metadata(k))
+        data.update({f: row[f] for f in ("alias","collection","tags","favorite","note")})
+        box = Q.QMessageBox(shell)
+        box.setWindowTitle("Structure details")
+        box.setTextFormat(Qt.PlainText)
+        box.setText(chr(10).join("{}: {}".format(f.title(), v) for f,v in data.items()))
+        box.exec_()
+
+    def summary():
+        rows = list(ws.rows.values())
+        groups = {r["collection"] for r in rows if r["collection"]}
+        Q.QMessageBox.information(shell, "Workspace summary", chr(10).join([
+            "{} structures".format(len(rows)), "{} collections".format(len(groups)),
+            "{} favorites".format(sum(r["favorite"] for r in rows)),
+            "{} saved views".format(sum(bool(r["view"]) for r in rows))] + sorted(groups)))
 
     def note():
         k = current()
@@ -181,6 +237,8 @@ def build(ws):
 
     def menu(pos):
         popup = Q.QMenu(grid)
+        popup.addAction("Details").triggered.connect(lambda *_: run(details))
+        popup.addAction("Rename").triggered.connect(lambda *_: run(lambda: edit("alias")))
         for label, state in [("Show selected", "on"), ("Hide selected", "off"),
                              ("Untrack (keep in PyMOL)", "forget")]:
             popup.addAction(label).triggered.connect(lambda checked=False, s=state: run(lambda: batch(s)))
@@ -215,16 +273,28 @@ def build(ws):
 
     button(top, "Import folder", "Add files from a folder", lambda: choose(ws.add),
            Q.QStyle.SP_DirOpenIcon).setObjectName("primary")
-    button(top, "", "Refresh visibility", refresh, Q.QStyle.SP_BrowserReload)
+    button(top, "", "Refresh visibility", refresh, Q.QStyle.SP_BrowserReload).setFixedWidth(32)
     dropdown(top, "File", [("Save project", lambda: choose(ws.save)),
                            ("Open project", lambda: choose(ws.restore)),
                            ("Export report", lambda: choose(ws.report)),
-                           ("Export PNG", png)])
+                           ("Export PNG", png), ("Workspace summary", summary)])
     button(actions, "Focus", "Isolate selected structure", lambda: ws.focus(current()))
-    button(actions, "Note", "Edit selected note", note)
+    dropdown(actions, "Edit", [("Details", details), ("Note", note),
+              ("Rename (F2)", lambda: edit("alias")), ("Collection", lambda: edit("collection")),
+              ("Tags", lambda: edit("tags")), ("Toggle favorite", lambda: edit("favorite")),
+              ("Show favorites", lambda: search.setText("fav:yes"))])
     dropdown(actions, "View", [("Show selected", lambda: batch("on")),
                                ("Hide selected", lambda: batch("off")),
-                               ("Save view", lambda: ws.bookmark(current()))])
+                               ("Save view", lambda: ws.bookmark(current())),
+              ("Representation", lambda: display("representation", ["cartoon","sticks","spheres","surface","lines"])),
+              ("Color", lambda: display("color", ["cyan","green","orange","magenta","yellow","white","blue","red"]))])
+    from pymol.Qt import QtGui
+    shortcut = getattr(Q, "QShortcut", None) or QtGui.QShortcut
+    for sequence, fn in [("Ctrl+F", search.setFocus), ("F2", lambda: run(lambda: edit("alias"))),
+                         ("Ctrl+D", lambda: run(lambda: edit("favorite"))), ("F5", refresh)]:
+        binding = shortcut(QtGui.QKeySequence(sequence), body)
+        binding.setContext(Qt.WidgetWithChildrenShortcut)
+        binding.activated.connect(fn)
     shell.refresh = refresh
     if host is not None:
         shell.setWidget(body)

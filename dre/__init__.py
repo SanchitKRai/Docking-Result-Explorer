@@ -1,4 +1,4 @@
-"""Docking Results Explorer | Sanchit Kumar Rai | 0.2.1"""
+"""Docking Results Explorer | Sanchit Kumar Rai | 0.3"""
 import csv
 import json
 import hashlib
@@ -32,9 +32,60 @@ class Workspace:
             self.cmd.load(str(f), key, format=f.suffix[1:].lower())
             if key not in self.cmd.get_names('objects'):
                 raise ValueError('Load failed for '+str(f))
-            self.rows[key] = dict(path=str(f), sha256=sha, note='', view=None)
+            self.rows[key] = dict(path=str(f), sha256=sha, note='', view=None, alias='', collection='', tags='', favorite=False, representation='', color='')
             self.record('import', str(f))
             print(key, f.name)
+
+    def edit(self, key, field, value):
+        if field not in ("alias", "collection", "tags", "favorite"):
+            raise ValueError("Unknown field")
+        row = self.rows[key]
+        if field == "favorite":
+            if str(value).lower() not in ("true", "false", "on", "off"):
+                raise ValueError("Use on or off")
+            value = str(value).lower() in ("on", "true")
+        else:
+            value = value.strip()
+        row[field] = value
+        self.record(field, [row["path"], value])
+
+    def matches(self, key, query):
+        row = self.rows[key]
+        path = Path(row["path"])
+        fields = dict(name=row["alias"]+" "+path.name, format=path.suffix[1:],
+                      group=row["collection"], tag=row["tags"], note=row["note"],
+                      fav="yes" if row["favorite"] else "no", object=key)
+        for term in query.casefold().split():
+            field, sep, val = term.partition(":")
+            if sep and field in fields:
+                if field in ("format", "fav"):
+                    if val != fields[field].casefold():
+                        return False
+                elif val not in fields[field].casefold():
+                    return False
+            elif term not in " ".join(fields.values()).casefold():
+                return False
+        return True
+
+    def metadata(self, key):
+        path = Path(self.rows[key]["path"])
+        if key not in self.cmd.get_names("objects"):
+            raise ValueError("Object missing from PyMOL")
+        return dict(format=path.suffix[1:].upper(), bytes=path.stat().st_size,
+                    atoms=self.cmd.count_atoms(key), chains=len(self.cmd.get_chains(key)))
+
+    def style(self, key, kind, value):
+        row = self.rows[key]
+        if key not in self.cmd.get_names("objects"):
+            raise ValueError("Object missing from PyMOL")
+        if kind == "representation" and value in ("cartoon","sticks","spheres","surface","lines"):
+            self.cmd.show_as(value, key)
+        elif kind == "color" and value in ("cyan","green","orange","magenta","yellow","white","blue","red"):
+            self.cmd.color(value, key)
+        else:
+            raise ValueError("Unsupported display option")
+        row[kind] = value
+        self.record(kind, [row["path"], value])
 
     def focus(self, key):
         row = self.rows[key]
@@ -73,15 +124,22 @@ class Workspace:
                 raise ValueError('Missing or modified file: '+str(f))
         for r in data['items']:
             self.add(r['path'])
-            self.rows[next(reversed(self.rows))].update(note=r['note'],view=r['view'])
+            key = next(reversed(self.rows))
+            self.rows[key].update(note=r['note'], view=r['view'])
+            for field in ("alias", "collection", "tags", "favorite"):
+                if field in r:
+                    self.edit(key, field, r[field])
+            for kind in ("representation", "color"):
+                if r.get(kind):
+                    self.style(key, kind, r[kind])
         self.history=data['history']
         self.record('restore',str(path))
 
     def report(self,folder):
         dest=Path(folder)
         dest.mkdir(parents=True,exist_ok=True)
-        table=[['Object','Structure','Note','SHA-256']]
-        table.extend([k,Path(r['path']).name,r['note'],r['sha256']] for k,r in self.rows.items())
+        table=[['Object','Structure','Note','Alias','Collection','Tags','Favorite','SHA-256']]
+        table.extend([k,Path(r['path']).name,r['note'],r['alias'],r['collection'],r['tags'],str(r['favorite']),r['sha256']] for k,r in self.rows.items())
         safe=[[("'" + v if v.lstrip().startswith(('=','+','-','@')) else v) for v in row] for row in table]
         with (dest/'inventory.csv').open('w',newline='',encoding='utf-8-sig') as h:
             csv.writer(h).writerows(safe)
@@ -103,7 +161,7 @@ class Workspace:
             sheet.append(row)
         sheet.freeze_panes='A2'
         sheet.auto_filter.ref=sheet.dimensions
-        for col,width in zip('ABCD',[18,35,55,70]):
+        for col,width in zip('ABCDEFGH',[18,35,55,24,24,24,14,70]):
             sheet.column_dimensions[col].width=width
         book.save(dest/'inventory.xlsx')
         return 'CSV, HTML, JSON and XLSX saved.'
@@ -142,6 +200,6 @@ def __init_plugin__(app=None):
     from pymol.plugins import addmenuitemqt
     ws=Workspace(cmd)
     addmenuitemqt('Docking Results Explorer',panel)
-    for name,fn in dict(visible=ws.visible,forget=ws.forget,panel=panel,load=ws.add,focus=ws.focus,note=ws.annotate,
+    for name,fn in dict(edit=ws.edit,style=ws.style,visible=ws.visible,forget=ws.forget,panel=panel,load=ws.add,focus=ws.focus,note=ws.annotate,
         view=ws.bookmark,save=ws.save,open=ws.restore,report=ws.report).items():
         cmd.extend('dre_'+name,fn)

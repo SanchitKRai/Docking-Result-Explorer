@@ -37,6 +37,46 @@ class Tests(TestCase):
         self.c.delete.assert_not_called()
         self.assertTrue(self.f.exists())
 
+    def test_filters(self):
+        k = 'dre_item'
+        for field,value in [('alias','Sample A'),('tags','demo, blue'),('collection','Group A'),('favorite','on')]:
+            self.w.edit(k,field,value)
+        self.assertTrue(self.w.matches(k,'name:sample group:Group fav:yes tag:BLUE format:pdb'))
+        self.assertFalse(self.w.matches(k,'format:pdbqt'))
+        self.assertFalse(self.w.matches(k,'fav:no'))
+
+    def test_details(self):
+        self.c.count_atoms.return_value=3
+        self.c.get_chains.return_value=['A']
+        self.assertEqual(self.w.metadata('dre_item'),dict(format='PDB',bytes=3,atoms=3,chains=1))
+
+    def test_style_restore(self):
+        self.w.edit('dre_item','favorite',True)
+        self.w.edit('dre_item','collection','Demo')
+        self.w.style('dre_item','representation','sticks')
+        self.w.style('dre_item','color','cyan')
+        self.w.save(self.p/'p.json')
+        copy=Workspace(self.c)
+        copy.restore(self.p/'p.json')
+        self.assertEqual(copy.rows,self.w.rows)
+        self.assertEqual(self.c.show_as.call_count,2)
+        self.assertEqual(self.c.color.call_count,2)
+        with self.assertRaises(ValueError):
+            self.w.style('dre_item','color','invalid')
+
+    def test_legacy(self):
+        import json
+        row={k:v for k,v in self.w.rows['dre_item'].items() if k in ['path','sha256']}
+        row.update(note='old',view=list(range(18)))
+        f=self.p/'legacy.json'
+        f.write_text(json.dumps(dict(version=1,items=[row],history=[])))
+        copy=Workspace(self.c)
+        copy.restore(f)
+        self.assertEqual(copy.rows['dre_item']['note'],'old')
+        self.assertFalse(copy.rows['dre_item']['favorite'])
+        copy.focus('dre_item')
+        self.c.set_view.assert_called_once_with(row['view'])
+
     def test_duplicate(self):
         self.w.add(self.f)
         self.c.load.assert_called_once()
