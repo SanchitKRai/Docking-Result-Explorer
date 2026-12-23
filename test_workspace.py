@@ -18,6 +18,25 @@ class Tests(TestCase):
         self.c.get_view.return_value=list(range(18))
         self.w=Workspace(self.c)
         self.w.add(self.p)
+    def test_visibility(self):
+        self.w.visible('dre_item','off')
+        self.c.disable.assert_called_once_with('dre_item')
+        self.w.visible('dre_item','on')
+        self.c.enable.assert_called_once_with('dre_item')
+        with self.assertRaises(ValueError):
+            self.w.visible('dre_item','unknown')
+
+    def test_missing_object(self):
+        self.c.get_names.return_value=[]
+        with self.assertRaises(ValueError):
+            self.w.visible('dre_item','on')
+
+    def test_untrack(self):
+        self.w.forget('dre_item')
+        self.assertFalse(self.w.rows)
+        self.c.delete.assert_not_called()
+        self.assertTrue(self.f.exists())
+
     def test_duplicate(self):
         self.w.add(self.f)
         self.c.load.assert_called_once()

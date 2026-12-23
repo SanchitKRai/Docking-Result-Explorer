@@ -1,4 +1,4 @@
-"""Docking Results Explorer | Sanchit Kumar Rai | 0.1"""
+"""Docking Results Explorer | Sanchit Kumar Rai | 0.2"""
 import csv
 import json
 import hashlib
@@ -108,85 +108,33 @@ class Workspace:
         book.save(dest/'inventory.xlsx')
         return 'CSV, HTML, JSON and XLSX saved.'
 
-window=None
+
+    def visible(self, key, state):
+        row = self.rows[key]
+        if key not in self.cmd.get_names("objects"):
+            raise ValueError("Missing PyMOL object: " + key)
+        if str(state).lower() not in ("on", "off"):
+            raise ValueError("Use on or off")
+        (self.cmd.enable if state.lower() == "on" else self.cmd.disable)(key)
+        self.record(state.lower(), row["path"])
+
+    def forget(self, key):
+        row = self.rows.pop(key)
+        self.record("untrack", row["path"])
+
+
+window = None
+
+
 def panel():
     global window
-    from pymol.Qt import QtWidgets as Q
-    if window:
-        window.show()
-        window.raise_()
-        return
-    window=Q.QDialog()
-    window.setWindowTitle('Docking Results Explorer')
-    window.resize(670,430)
-    layout=Q.QVBoxLayout(window)
-    layout.addWidget(Q.QLabel('<h2>Structure workspace</h2>'))
-    search=Q.QLineEdit()
-    search.setPlaceholderText('Search filenames, objects and notes')
-    layout.addWidget(search)
-    grid=Q.QTableWidget(0,3)
-    grid.setHorizontalHeaderLabels(['Object','Structure','Note'])
-    grid.horizontalHeader().setStretchLastSection(True)
-    grid.setEditTriggers(Q.QAbstractItemView.NoEditTriggers)
-    grid.setSelectionBehavior(Q.QAbstractItemView.SelectRows)
-    grid.setSelectionMode(Q.QAbstractItemView.SingleSelection)
-    layout.addWidget(grid)
-    def refresh(*args):
-        grid.setSortingEnabled(False)
-        grid.setRowCount(0)
-        for key,r in ws.rows.items():
-            cells=[key,Path(r['path']).name,r['note']]
-            if search.text().casefold() in ' '.join(cells).casefold():
-                i=grid.rowCount()
-                grid.insertRow(i)
-                for j,v in enumerate(cells):
-                    grid.setItem(i,j,Q.QTableWidgetItem(v))
-        grid.resizeColumnToContents(1)
-        grid.setSortingEnabled(True)
-    def selected():
-        if grid.currentRow()<0:
-            raise ValueError('Select a structure first')
-        return grid.item(grid.currentRow(),0).text()
-    def run(fn):
-        try:
-            fn()
-        except Exception as exc:
-            Q.QMessageBox.warning(window,'DRE',str(exc))
-        refresh()
-    def note():
-        k=selected()
-        v,ok=Q.QInputDialog.getText(window,'Annotation','Note',text=ws.rows[k]['note'])
-        if ok:
-            ws.annotate(k,v)
-    def choose(fn):
-        d=Q.QFileDialog
-        if fn==ws.save:
-            p=d.getSaveFileName(window,'Save project','project.json','JSON (*.json)')[0]
-        elif fn==ws.restore:
-            p=d.getOpenFileName(window,'Open project','','JSON (*.json)')[0]
-        else:
-            p=d.getExistingDirectory(window,'Choose folder')
-        if p:
-            result=fn(p)
-            if result:
-                Q.QMessageBox.information(window,'DRE',result)
-    bar=Q.QHBoxLayout()
-    layout.addLayout(bar)
-    for title,fn in [('Import folder',lambda:choose(ws.add)),('Note',note),
-        ('Save view',lambda:ws.bookmark(selected())),('Save',lambda:choose(ws.save)),
-        ('Open',lambda:choose(ws.restore)),('Report',lambda:choose(ws.report)),('Refresh',refresh)]:
-        b=Q.QPushButton(title)
-        b.clicked.connect(lambda checked=False,f=fn:run(f))
-        bar.addWidget(b)
-    def focus(i,j):
-        try:
-            ws.focus(grid.item(i,0).text())
-        except Exception as exc:
-            Q.QMessageBox.warning(window,'DRE',str(exc))
-    grid.cellClicked.connect(focus)
-    search.textChanged.connect(refresh)
-    refresh()
+    from .ui import build
+    if window is None:
+        window = build(ws)
+    window.refresh()
     window.show()
+    window.raise_()
+
 
 def __init_plugin__(app=None):
     global ws
@@ -194,6 +142,6 @@ def __init_plugin__(app=None):
     from pymol.plugins import addmenuitemqt
     ws=Workspace(cmd)
     addmenuitemqt('Docking Results Explorer',panel)
-    for name,fn in dict(panel=panel,load=ws.add,focus=ws.focus,note=ws.annotate,
+    for name,fn in dict(visible=ws.visible,forget=ws.forget,panel=panel,load=ws.add,focus=ws.focus,note=ws.annotate,
         view=ws.bookmark,save=ws.save,open=ws.restore,report=ws.report).items():
         cmd.extend('dre_'+name,fn)

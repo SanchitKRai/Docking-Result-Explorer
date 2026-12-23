@@ -1,15 +1,27 @@
-# Docking Results Explorer 0.1
+# Docking Results Explorer 0.2
 Sanchit Kumar Rai | PyMOL companion plugin
 
 This preview organizes local structures for visual review. It uses the native PyMOL command API independently of [PyMOLish](https://github.com/adrian-jasinski/pymolish). No upstream code is bundled.
 
 ## Try it
-1. Extract the outer distribution archive. Leave the inner dre.zip intact.
+1. Download the repository ZIP and extract it. Run python build.py in the extracted folder to create dre.zip. If you already have the plugin ZIP, leave it intact. For upgrades, save your session and project, uninstall the old dre plugin and restart PyMOL first.
 2. In a Qt build of PyMOL with Python 3.8+, open Plugin > Plugin Manager > Install New Plugin and select dre.zip. Restart PyMOL.
 3. Choose Plugin > Docking Results Explorer or enter dre_panel.
-4. Import the demo folder. Click a row to isolate that structure among DRE objects. Rotate in PyMOL, then click Save view. Add a note, select the other row and return to restore the camera.
+4. Import the demo folder. Double-click a row or press Enter to isolate that structure among DRE objects. Rotate in PyMOL, then click Save view. Add a note, select the other row and return to restore the camera.
 5. Save a JSON project. Open it in a fresh session on the same computer. Keep originals in place. The project references absolute paths and checks SHA-256 before loading. Only open trusted projects.
 6. Report writes inventory.csv, inventory.html, project.json and optionally inventory.xlsx (requires openpyxl in PyMOL Python). Choose an empty folder as existing report names are overwritten. Review paths and notes before sharing.
+
+## Workspace controls
+
+The panel docks on the right when a PyMOL main window is detected. Drag the title bar to move it or float it. Other hosts get a compact floating window.
+
+- Drop files or folders into the panel. Check individual rows to toggle visibility.
+- Select several rows with Ctrl or Shift and choose Show or Hide. Focus isolates one tracked object.
+- Hover over a filename for the PyMOL ID, full path and checksum. Right-click to untrack without deleting the object.
+- PNG captures the current viewport. Refresh synchronizes visibility after external changes.
+- Use dre_visible dre_item01, off or dre_forget dre_item01 with your actual object name.
+
+The [v0.1 branch](https://github.com/SanchitKRai/Docking-Result-Explorer/tree/v0.1) preserves the original floating interface. Version 0.2 reads its JSON projects.
 
 ## Console example
 Replace paths with your own. Use the printed object ID in place of dre_item if different. Click Refresh after console edits.
