@@ -77,6 +77,45 @@ class Tests(TestCase):
         copy.focus('dre_item')
         self.c.set_view.assert_called_once_with(row['view'])
 
+    def display_ui(self):
+        import runpy
+        from unittest.mock import patch
+        with patch.dict('sys.modules', {'pymol':Mock(), 'pymol.Qt':Mock()}):
+            return runpy.run_path(str(Path(__file__).parent / 'dre' / 'ui.py'))
+
+    def test_target_rules(self):
+        targets = self.display_ui()['display_targets']
+        self.assertEqual(targets([], ['a']), ['a'])
+        self.assertEqual(targets([], ['a','b']), [])
+        self.assertEqual(targets(['b'], ['a']), ['b'])
+
+    def test_display_click_and_reopen(self):
+        ui = self.display_ui()
+        actions = {}
+        menu = Mock()
+        menu.addAction.side_effect = lambda name: actions.setdefault(name, Mock())
+        def show(kind):
+            actions.clear()
+            ui['populate_display'](menu, self.w, kind, ['dre_item'], lambda f:f())
+        for kind, values in ui['OPTIONS'].items():
+            for choice in values:
+                show(kind)
+                actions[choice.title()].triggered.connect.call_args.args[0](True)
+                method = self.c.show_as if kind == 'representation' else self.c.color
+                method.assert_called_with(choice, 'dre_item')
+                show(kind)
+                for name, action in actions.items():
+                    action.setChecked.assert_called_with(name.lower()==choice)
+        self.assertEqual(self.w.rows['dre_item']['representation'], 'lines')
+        self.assertEqual(self.c.refresh.call_count, 13)
+
+    def test_rejected_style(self):
+        self.w.style('dre_item','color','orange')
+        self.c.color.return_value = -1
+        with self.assertRaises(RuntimeError):
+            self.w.style('dre_item','color','cyan')
+        self.assertEqual(self.w.rows['dre_item']['color'],'orange')
+
     def test_duplicate(self):
         self.w.add(self.f)
         self.c.load.assert_called_once()

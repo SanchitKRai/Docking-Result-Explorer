@@ -5,11 +5,46 @@ from pymol.Qt import QtWidgets as Q, QtCore
 Qt = QtCore.Qt
 
 
+OPTIONS = {
+    "representation": ("cartoon", "sticks", "spheres", "surface", "lines"),
+    "color": ("cyan", "green", "orange", "magenta", "yellow", "white", "blue", "red"),
+}
+
+
+def display_targets(selected, checked):
+    if selected:
+        return list(selected)
+    return list(checked) if len(checked) == 1 else []
+
+
+def populate_display(menu, ws, kind, ids, run):
+    menu.clear()
+    if not ids:
+        menu.addAction("Select a structure first").setEnabled(False)
+        return
+    choices = {ws.rows[k][kind] for k in ids}
+    for value in OPTIONS[kind]:
+        action = menu.addAction(value.title())
+        action.setCheckable(True)
+        action.setChecked(choices == {value})
+
+        def apply(checked=False, choice=value):
+            def update():
+                for k in ids:
+                    ws.style(k, kind, choice)
+                    if k not in ws.cmd.get_names("objects", enabled_only=1):
+                        ws.visible(k, "on")
+                ws.cmd.refresh()
+            run(update)
+
+        action.triggered.connect(apply)
+
+
 def build(ws):
     host = next((w for w in Q.QApplication.topLevelWidgets()
                  if isinstance(w, Q.QMainWindow) and "pymol" in w.windowTitle().lower()), None)
     if host is not None:
-        shell = Q.QDockWidget("DRE  /  Structures    0.3", host)
+        shell = Q.QDockWidget("DRE  /  Structures    0.3.1", host)
         shell.setObjectName("DREWorkspace")
         shell.setStyleSheet("QDockWidget#DREWorkspace {color:#eef3fa;background:#22262d} QDockWidget#DREWorkspace::title {background:#323840;padding:5px}")
         shell.setAllowedAreas(Qt.LeftDockWidgetArea | Qt.RightDockWidgetArea)
@@ -173,18 +208,18 @@ def build(ws):
         for k in ids:
             ws.edit(k, field, value)
 
-    def display(kind, values):
-        ids = keys()
-        value, ok = Q.QInputDialog.getItem(shell, "Display", kind.title(), values, 0, False)
-        if ok:
-            for k in ids:
-                ws.style(k, kind, value)
+    def display_menu(menu, kind):
+        selected = [key(i) for i in grid.selectedItems()]
+        enabled = set(ws.cmd.get_names("objects", enabled_only=1))
+        listed = [key(grid.topLevelItem(i)) for i in range(grid.topLevelItemCount())]
+        ids = display_targets(selected, [k for k in listed if k in enabled])
+        populate_display(menu, ws, kind, ids, run)
 
     def details():
         k = current()
         row = ws.rows[k]
         data = dict(file=row["path"], object=k, **ws.metadata(k))
-        data.update({f: row[f] for f in ("alias","collection","tags","favorite","note")})
+        data.update({f: row[f] for f in ("alias","collection","tags","favorite","note","representation","color")})
         box = Q.QMessageBox(shell)
         box.setWindowTitle("Structure details")
         box.setTextFormat(Qt.PlainText)
@@ -268,6 +303,11 @@ def build(ws):
         popup = Q.QMenu(b)
         for label, fn in entries:
             popup.addAction(label).triggered.connect(lambda checked=False, f=fn: run(f))
+        if title == "View":
+            popup.addSeparator()
+            for kind in OPTIONS:
+                submenu = popup.addMenu(kind.title())
+                submenu.aboutToShow.connect(lambda m=submenu, k=kind: display_menu(m, k))
         b.setMenu(popup)
         bar.addWidget(b)
 
@@ -286,8 +326,7 @@ def build(ws):
     dropdown(actions, "View", [("Show selected", lambda: batch("on")),
                                ("Hide selected", lambda: batch("off")),
                                ("Save view", lambda: ws.bookmark(current())),
-              ("Representation", lambda: display("representation", ["cartoon","sticks","spheres","surface","lines"])),
-              ("Color", lambda: display("color", ["cyan","green","orange","magenta","yellow","white","blue","red"]))])
+              ])
     from pymol.Qt import QtGui
     shortcut = getattr(Q, "QShortcut", None) or QtGui.QShortcut
     for sequence, fn in [("Ctrl+F", search.setFocus), ("F2", lambda: run(lambda: edit("alias"))),

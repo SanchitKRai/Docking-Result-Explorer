@@ -1,4 +1,4 @@
-"""Docking Results Explorer | Sanchit Kumar Rai | 0.3"""
+"""Docking Results Explorer | Sanchit Kumar Rai | 0.3.1"""
 import csv
 import json
 import hashlib
@@ -79,11 +79,13 @@ class Workspace:
         if key not in self.cmd.get_names("objects"):
             raise ValueError("Object missing from PyMOL")
         if kind == "representation" and value in ("cartoon","sticks","spheres","surface","lines"):
-            self.cmd.show_as(value, key)
+            result = self.cmd.show_as(value, key)
         elif kind == "color" and value in ("cyan","green","orange","magenta","yellow","white","blue","red"):
-            self.cmd.color(value, key)
+            result = self.cmd.color(value, key)
         else:
             raise ValueError("Unsupported display option")
+        if isinstance(result, (int, float)) and result < 0:
+            raise RuntimeError("PyMOL rejected {} for {}".format(value, key))
         row[kind] = value
         self.record(kind, [row["path"], value])
 

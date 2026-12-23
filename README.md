@@ -1,4 +1,4 @@
-# Docking Results Explorer 0.3
+# Docking Results Explorer 0.3.1
 Sanchit Kumar Rai · PyMOL companion plugin
 
 Browse structures, organize a local collection and save your workspace alongside a shareable inventory. DRE runs independently of [PyMOLish](https://github.com/adrian-jasinski/pymolish). It does not parse docking scores or rank compounds.
@@ -7,6 +7,12 @@ Browse structures, organize a local collection and save your workspace alongside
 Extract the outer archive. If building from GitHub, run python build.py from the extracted source directory. Keep the inner dre.zip intact.
 
 Save your PyMOL session and DRE project before upgrading. Uninstall the older dre plugin and restart. In Plugin Manager choose Install New Plugin and select dre.zip. Restart PyMOL and enter dre_panel. The panel docks in a detected PyMOL main window or opens separately.
+
+## Display controls in 0.3.1
+
+Click a filename to select it. Checkboxes control visibility. View > Representation and View > Color apply immediately to selected rows and reveal them. Without a selection, DRE targets the only visible object in the filtered list. If several are visible, select the intended rows first.
+
+Checkmarks show the last setting applied by DRE. Mixed values, unset options and changes made outside DRE may differ from the visible PyMOL settings. Test with water.pdb using Spheres and Blue, then Sticks and Orange. Reopen both menus to verify the checks.
 
 ## Try it
 1. Import the demo folder in a fresh session. It contains two single atoms and a three-atom water example. Select water.pdb and open Edit > Details.
