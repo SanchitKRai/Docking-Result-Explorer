@@ -1,4 +1,4 @@
-# Docking Results Explorer 0.2
+# Docking Results Explorer 0.2.1
 Sanchit Kumar Rai | PyMOL companion plugin
 
 This preview organizes local structures for visual review. It uses the native PyMOL command API independently of [PyMOLish](https://github.com/adrian-jasinski/pymolish). No upstream code is bundled.
@@ -13,6 +13,11 @@ This preview organizes local structures for visual review. It uses the native Py
 
 ## Workspace controls
 
+In 0.2.1 use **File** for Save project, Open project, Export report and Export PNG. **View** contains Show selected, Hide selected and Save view. The circular arrow refreshes visibility. Click column headings to sort.
+
+The new demo separates the two atoms. Keep the original demo folder if you have saved projects pointing to it. After importing the new folder, enter `zoom dre_item*, 4` to frame both demo objects together.
+
+
 The panel docks on the right when a PyMOL main window is detected. Drag the title bar to move it or float it. Other hosts get a compact floating window.
 
 - Drop files or folders into the panel. Check individual rows to toggle visibility.
@@ -21,7 +26,7 @@ The panel docks on the right when a PyMOL main window is detected. Drag the titl
 - PNG captures the current viewport. Refresh synchronizes visibility after external changes.
 - Use dre_visible dre_item01, off or dre_forget dre_item01 with your actual object name.
 
-The [v0.1 branch](https://github.com/SanchitKRai/Docking-Result-Explorer/tree/v0.1) preserves the original floating interface. Version 0.2 reads its JSON projects.
+The [v0.1 branch](https://github.com/SanchitKRai/Docking-Result-Explorer/tree/v0.1) preserves the original floating interface. Version 0.2.1 reads its JSON projects.
 
 ## Console example
 Replace paths with your own. Use the printed object ID in place of dre_item if different. Click Refresh after console edits.

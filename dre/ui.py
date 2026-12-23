@@ -9,8 +9,9 @@ def build(ws):
     host = next((w for w in Q.QApplication.topLevelWidgets()
                  if isinstance(w, Q.QMainWindow) and "pymol" in w.windowTitle().lower()), None)
     if host is not None:
-        shell = Q.QDockWidget("DRE  /  Structures", host)
+        shell = Q.QDockWidget("DRE  /  Structures    0.2.1", host)
         shell.setObjectName("DREWorkspace")
+        shell.setStyleSheet("QDockWidget#DREWorkspace {color:#eef3fa;background:#22262d} QDockWidget#DREWorkspace::title {background:#323840;padding:5px}")
         shell.setAllowedAreas(Qt.LeftDockWidgetArea | Qt.RightDockWidgetArea)
     else:
         shell = Q.QDialog()
@@ -30,19 +31,24 @@ def build(ws):
 
     body = Body()
     body.setAcceptDrops(True)
-    body.setMinimumWidth(265)
+    body.setAttribute(Qt.WA_StyledBackground, True)
+    body.setMinimumWidth(228)
     body.setObjectName("dreBody")
     body.setStyleSheet("""
     QWidget#dreBody {background:#22262d;color:#e7edf6}
-    QLabel {color:#ced8e6}
+    QLabel {color:#e2e8f0;background:#22262d}
+    QMenu {background:#29313b;color:#eef3fa}
+    QMenu::item:selected {background:#285882}
     QLineEdit,QTreeWidget {background:#191d23;color:#ecf2fa;border:1px solid #414955;
                             border-radius:4px;padding:4px;selection-background-color:#285882}
     QTreeWidget::item {height:27px}
-    QHeaderView::section,QPushButton {background:#333b47;color:white;padding:5px;border:0}
-    QPushButton:hover {background:#396591}
+    QHeaderView::section,QPushButton,QToolButton {background:#333b47;color:white;padding:5px;border:0}
+    QToolButton:hover,QPushButton:hover {background:#396591}
     QPushButton#primary {background:#23669c}
     """)
     layout = Q.QVBoxLayout(body)
+    layout.setContentsMargins(6, 6, 6, 6)
+    layout.setSpacing(5)
     top = Q.QHBoxLayout()
     layout.addLayout(top)
     search = Q.QLineEdit()
@@ -51,16 +57,39 @@ def build(ws):
     grid = Q.QTreeWidget()
     grid.setRootIsDecorated(False)
     grid.setHeaderLabels(["Structure", "Note"])
-    grid.setColumnWidth(0, 160)
+    grid.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    grid.setTextElideMode(Qt.ElideMiddle)
+    grid.setMinimumHeight(55)
+    header = grid.header()
+    header.setStretchLastSection(False)
+    header.setMinimumSectionSize(36)
+    header.setSectionResizeMode(Q.QHeaderView.Stretch)
     grid.setSortingEnabled(True)
     grid.sortItems(0, Qt.AscendingOrder)
+    header.setSortIndicatorShown(False)
+
+    def sort_labels(column, order):
+        labels = ["Structure", "Note"]
+        labels[column] += "  " + ("↑" if order == Qt.AscendingOrder else "↓")
+        grid.setHeaderLabels(labels)
+
+    header.sortIndicatorChanged.connect(sort_labels)
+    sort_labels(0, Qt.AscendingOrder)
     grid.setSelectionMode(Q.QAbstractItemView.ExtendedSelection)
     grid.setAcceptDrops(False)
     grid.viewport().setAcceptDrops(False)
     layout.addWidget(grid, 1)
+    empty = Q.QLabel(grid.viewport())
+    empty.setAttribute(Qt.WA_TransparentForMouseEvents)
+    empty.setAlignment(Qt.AlignCenter)
+    empty.setWordWrap(True)
+    empty.setStyleSheet("background:transparent;color:#bac8da;padding:6px")
+    overlay = Q.QVBoxLayout(grid.viewport())
+    overlay.setContentsMargins(0, 0, 0, 0)
+    overlay.addWidget(empty)
     status = Q.QLabel()
     layout.addWidget(status)
-    actions = Q.QGridLayout()
+    actions = Q.QHBoxLayout()
     layout.addLayout(actions)
 
     def key(item):
@@ -86,9 +115,12 @@ def build(ws):
                 item.setSelected(k in selected)
         finally:
             grid.blockSignals(False)
+        empty.setText("No matches. Try a shorter search." if ws.rows else
+                      "Drop files here or choose Import folder")
+        empty.setVisible(grid.topLevelItemCount() == 0)
         status.setText("{} / {} files   •   {} visible".format(
             grid.topLevelItemCount(), len(ws.rows), len(enabled.intersection(ws.rows)))
-            if ws.rows else "Drop structure files or import a folder")
+            if ws.rows else "0 files   •   0 visible")
 
     def run(fn):
         try:
@@ -159,21 +191,40 @@ def build(ws):
     grid.itemChanged.connect(changed)
     grid.itemActivated.connect(focus)
     search.textChanged.connect(refresh)
-    for index, (title, fn) in enumerate([
-            ("Import folder", lambda: choose(ws.add)), ("Refresh", refresh),
-            ("Focus", lambda: ws.focus(current())), ("Note", note),
-            ("Save view", lambda: ws.bookmark(current())), ("Save", lambda: choose(ws.save)),
-            ("Open", lambda: choose(ws.restore)), ("Report", lambda: choose(ws.report)),
-            ("PNG", png), ("Show", lambda: batch("on")), ("Hide", lambda: batch("off"))]):
-        button = Q.QPushButton(title)
-        button.setAutoDefault(False)
-        button.clicked.connect(lambda checked=False, f=fn: run(f))
-        if index < 2:
-            top.addWidget(button)
-            if not index:
-                button.setObjectName("primary")
-        else:
-            actions.addWidget(button, *divmod(index - 2, 3))
+    def button(bar, title, tip, fn, icon=None):
+        b = Q.QPushButton(title)
+        b.setAutoDefault(False)
+        b.setToolTip(tip)
+        b.setAccessibleName(title or tip)
+        if icon is not None:
+            b.setIcon(body.style().standardIcon(icon))
+        b.clicked.connect(lambda checked=False: run(fn))
+        bar.addWidget(b)
+        return b
+
+    def dropdown(bar, title, entries):
+        b = Q.QToolButton()
+        b.setText(title)
+        b.setPopupMode(Q.QToolButton.InstantPopup)
+        b.setToolTip(" / ".join(label for label, fn in entries))
+        popup = Q.QMenu(b)
+        for label, fn in entries:
+            popup.addAction(label).triggered.connect(lambda checked=False, f=fn: run(f))
+        b.setMenu(popup)
+        bar.addWidget(b)
+
+    button(top, "Import folder", "Add files from a folder", lambda: choose(ws.add),
+           Q.QStyle.SP_DirOpenIcon).setObjectName("primary")
+    button(top, "", "Refresh visibility", refresh, Q.QStyle.SP_BrowserReload)
+    dropdown(top, "File", [("Save project", lambda: choose(ws.save)),
+                           ("Open project", lambda: choose(ws.restore)),
+                           ("Export report", lambda: choose(ws.report)),
+                           ("Export PNG", png)])
+    button(actions, "Focus", "Isolate selected structure", lambda: ws.focus(current()))
+    button(actions, "Note", "Edit selected note", note)
+    dropdown(actions, "View", [("Show selected", lambda: batch("on")),
+                               ("Hide selected", lambda: batch("off")),
+                               ("Save view", lambda: ws.bookmark(current()))])
     shell.refresh = refresh
     if host is not None:
         shell.setWidget(body)

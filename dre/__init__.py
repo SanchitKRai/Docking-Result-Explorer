@@ -1,4 +1,4 @@
-"""Docking Results Explorer | Sanchit Kumar Rai | 0.2"""
+"""Docking Results Explorer | Sanchit Kumar Rai | 0.2.1"""
 import csv
 import json
 import hashlib
