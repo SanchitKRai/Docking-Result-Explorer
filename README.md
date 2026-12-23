@@ -1,4 +1,4 @@
-# Docking Results Explorer 0.3.1
+# Docking Results Explorer 0.4
 Sanchit Kumar Rai · PyMOL companion plugin
 
 Browse structures, organize a local collection and save your workspace alongside a shareable inventory. DRE runs independently of [PyMOLish](https://github.com/adrian-jasinski/pymolish). It does not parse docking scores or rank compounds.
@@ -8,7 +8,21 @@ Extract the outer archive. If building from GitHub, run python build.py from the
 
 Save your PyMOL session and DRE project before upgrading. Uninstall the older dre plugin and restart. In Plugin Manager choose Install New Plugin and select dre.zip. Restart PyMOL and enter dre_panel. The panel docks in a detected PyMOL main window or opens separately.
 
-## Display controls in 0.3.1
+## Visual comparison in 0.4
+
+Ctrl-click two filenames, then choose **Grid**. PyMOL uses one camera for both slots. Rotate or zoom once to inspect both. **Swap** exchanges their positions. **Overlay** displays the same pair at their original coordinates without alignment or coordinate changes. Use File > Export PNG for the current viewport.
+
+**End** restores the camera, visibility and grid settings captured at the start. Colors and representations you choose during comparison remain in place. Focus, importing or untracking also ends a comparison. Closing the panel alone leaves the scene active. Reopen it or run dre_end_compare to restore it. End before saving a PyMOL session. Comparison state is temporary.
+
+Try water.pdb and oxygen.pdb from the demo folder. Select both and choose View > Representation > Spheres before Grid. Their coordinates differ, so each appears at a different position relative to the shared camera.
+
+Console example using the actual IDs from the filename tooltips:
+
+    dre_compare dre_item01, dre_item02
+    dre_compare dre_item01, dre_item02, overlay
+    dre_end_compare
+
+## Display controls
 
 Click a filename to select it. Checkboxes control visibility. View > Representation and View > Color apply immediately to selected rows and reveal them. Without a selection, DRE targets the only visible object in the filtered list. If several are visible, select the intended rows first.
 

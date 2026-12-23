@@ -1,4 +1,4 @@
-"""Docking Results Explorer | Sanchit Kumar Rai | 0.3.1"""
+"""Docking Results Explorer | Sanchit Kumar Rai | 0.4"""
 import csv
 import json
 import hashlib
@@ -14,11 +14,13 @@ class Workspace:
         self.cmd = cmd
         self.rows = {}
         self.history = []
+        self.comparison = None
 
     def record(self, action, value):
         self.history.append([datetime.now(timezone.utc).isoformat(), action, value])
 
     def add(self, path):
+        self.end_compare()
         p = Path(path).expanduser().resolve(strict=True)
         files = sorted(p.iterdir()) if p.is_dir() else [p]
         files = [f for f in files if f.is_file() and f.suffix.lower() in ('.pdb','.cif','.sdf','.mol2','.pdbqt')]
@@ -89,7 +91,64 @@ class Workspace:
         row[kind] = value
         self.record(kind, [row["path"], value])
 
+    def compare(self, first, second, mode="grid"):
+        """Compare two tracked objects in grid or overlay mode."""
+        cmd = self.cmd
+        pair = (first, second)
+        if mode not in ("grid", "overlay"):
+            raise ValueError("Use grid or overlay")
+        objects = set(cmd.get_names("objects"))
+        if first == second or not set(pair) <= objects.intersection(self.rows):
+            raise ValueError("Choose two different loaded DRE structures")
+        old = self.comparison
+        same = old and set(old["pair"]) == set(pair)
+        if old and not same:
+            self.end_compare()
+        if not same:
+            enabled = set(cmd.get_names("objects", enabled_only=1))
+            affected = objects.intersection(self.rows) | {k for k in enabled if cmd.get_type(k) != "object:group"}
+            self.comparison = dict(
+                enabled=enabled, affected=affected, camera=cmd.get_view(),
+                grid=cmd.get_setting_int("grid_mode"), maximum=cmd.get_setting_int("grid_max"),
+                slots={k: cmd.get_setting_int("grid_slot", k) for k in pair})
+        state = self.comparison
+        state.update(pair=pair, mode=mode)
+        try:
+            for name in state["affected"].intersection(objects):
+                (cmd.enable if name in pair else cmd.disable)(name)
+            for index, name in enumerate(pair, 1):
+                cmd.set("grid_slot", index, name)
+            cmd.set("grid_max", 2)
+            cmd.set("grid_mode", int(mode == "grid"))
+            if not same:
+                cmd.zoom(" or ".join(pair), 3)
+            cmd.refresh()
+        except Exception:
+            self.end_compare()
+            raise
+        self.record("compare", [first, second, mode])
+
+    def end_compare(self):
+        """Restore the previous visibility, grid and camera."""
+        state = self.comparison
+        if state is None:
+            return
+        cmd = self.cmd
+        existing = set(cmd.get_names("objects"))
+        for name, slot in state["slots"].items():
+            if name in existing:
+                cmd.set("grid_slot", slot, name)
+        cmd.set("grid_max", state["maximum"])
+        cmd.set("grid_mode", state["grid"])
+        for name in existing.intersection(state["affected"]):
+            (cmd.enable if name in state["enabled"] else cmd.disable)(name)
+        cmd.set_view(state["camera"])
+        cmd.refresh()
+        self.comparison = None
+        self.record("end_compare", list(state["pair"]))
+
     def focus(self, key):
+        self.end_compare()
         row = self.rows[key]
         if key not in self.cmd.get_names('objects'):
             raise ValueError('Object missing from PyMOL')
@@ -179,6 +238,7 @@ class Workspace:
         self.record(state.lower(), row["path"])
 
     def forget(self, key):
+        self.end_compare()
         row = self.rows.pop(key)
         self.record("untrack", row["path"])
 
@@ -202,6 +262,6 @@ def __init_plugin__(app=None):
     from pymol.plugins import addmenuitemqt
     ws=Workspace(cmd)
     addmenuitemqt('Docking Results Explorer',panel)
-    for name,fn in dict(edit=ws.edit,style=ws.style,visible=ws.visible,forget=ws.forget,panel=panel,load=ws.add,focus=ws.focus,note=ws.annotate,
+    for name,fn in dict(compare=ws.compare,end_compare=ws.end_compare,edit=ws.edit,style=ws.style,visible=ws.visible,forget=ws.forget,panel=panel,load=ws.add,focus=ws.focus,note=ws.annotate,
         view=ws.bookmark,save=ws.save,open=ws.restore,report=ws.report).items():
         cmd.extend('dre_'+name,fn)

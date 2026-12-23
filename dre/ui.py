@@ -44,7 +44,7 @@ def build(ws):
     host = next((w for w in Q.QApplication.topLevelWidgets()
                  if isinstance(w, Q.QMainWindow) and "pymol" in w.windowTitle().lower()), None)
     if host is not None:
-        shell = Q.QDockWidget("DRE  /  Structures    0.3.1", host)
+        shell = Q.QDockWidget("DRE  /  Structures    0.4", host)
         shell.setObjectName("DREWorkspace")
         shell.setStyleSheet("QDockWidget#DREWorkspace {color:#eef3fa;background:#22262d} QDockWidget#DREWorkspace::title {background:#323840;padding:5px}")
         shell.setAllowedAreas(Qt.LeftDockWidgetArea | Qt.RightDockWidgetArea)
@@ -134,6 +134,12 @@ def build(ws):
     overlay.addWidget(empty)
     status = Q.QLabel()
     layout.addWidget(status)
+    pair_info = Q.QLabel()
+    pair_info.setWordWrap(True)
+    pair_info.setTextFormat(Qt.PlainText)
+    layout.addWidget(pair_info)
+    compare_bar = Q.QHBoxLayout()
+    layout.addLayout(compare_bar)
     actions = Q.QHBoxLayout()
     layout.addLayout(actions)
 
@@ -161,6 +167,14 @@ def build(ws):
                 item.setSelected(k in selected)
         finally:
             grid.blockSignals(False)
+        active = ws.comparison
+        if active:
+            names = [ws.rows[k]["alias"] or Path(ws.rows[k]["path"]).name for k in active["pair"]]
+            pair_info.setText(active["mode"].title() + "   |   " + "  /  ".join(names))
+        else:
+            pair_info.setText("Ctrl-click two filenames to compare")
+        swap.setEnabled(bool(active and active["mode"] == "grid"))
+        restore.setEnabled(bool(active))
         empty.setText("No matches. Try a shorter search." if ws.rows else
                       "Drop files here or choose Import folder")
         empty.setVisible(grid.topLevelItemCount() == 0)
@@ -318,6 +332,31 @@ def build(ws):
                            ("Open project", lambda: choose(ws.restore)),
                            ("Export report", lambda: choose(ws.report)),
                            ("Export PNG", png), ("Workspace summary", summary)])
+    def compare(mode):
+        ids = [key(i) for i in grid.selectedItems()]
+        if ws.comparison and (len(ids) < 2 or set(ids) == set(ws.comparison["pair"])):
+            ids = ws.comparison["pair"]
+        if len(ids) != 2:
+            raise ValueError("Ctrl-click two filenames to compare")
+        ws.compare(ids[0], ids[1], mode)
+
+    def reverse():
+        left, right = ws.comparison["pair"]
+        ws.compare(right, left)
+
+    for title, tip, fn in [
+            ("Grid", "Show two structures with one camera", lambda: compare("grid")),
+            ("Overlay", "Show both in their original coordinates", lambda: compare("overlay")),
+            ("Swap", "Exchange the two grid slots", reverse),
+            ("End", "Restore previous camera and visibility", ws.end_compare)]:
+        control = button(compare_bar, title, tip, fn)
+        control.setMinimumWidth(0)
+        control.setSizePolicy(Q.QSizePolicy.Ignored, Q.QSizePolicy.Fixed)
+        if title == "Swap":
+            swap = control
+        if title == "End":
+            restore = control
+
     button(actions, "Focus", "Isolate selected structure", lambda: ws.focus(current()))
     dropdown(actions, "Edit", [("Details", details), ("Note", note),
               ("Rename (F2)", lambda: edit("alias")), ("Collection", lambda: edit("collection")),

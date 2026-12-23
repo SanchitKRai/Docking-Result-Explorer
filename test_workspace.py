@@ -116,6 +116,57 @@ class Tests(TestCase):
             self.w.style('dre_item','color','cyan')
         self.assertEqual(self.w.rows['dre_item']['color'],'orange')
 
+    def prepare_pair(self):
+        self.w.rows["other"] = dict(self.w.rows["dre_item"])
+        self.c.get_names.side_effect = lambda kind, enabled_only=0: (
+            ["dre_item", "background"] if enabled_only else ["dre_item", "other", "background"])
+        self.c.get_setting_int.side_effect = lambda name, *args: {
+            "grid_max": 5, "grid_mode": 0, "grid_slot": -1}[name]
+
+    def test_grid_overlay_swap(self):
+        self.prepare_pair()
+        self.w.compare("dre_item", "other")
+        self.c.disable.assert_called_with("background")
+        self.c.set.assert_any_call("grid_mode", 1)
+        self.w.compare("other", "dre_item")
+        self.c.set.assert_any_call("grid_slot", 1, "other")
+        self.w.compare("other", "dre_item", "overlay")
+        self.c.set.assert_called_with("grid_mode", 0)
+        self.c.zoom.assert_called_once()
+        self.w.end_compare()
+        self.c.set.assert_any_call("grid_slot", -1, "other")
+        self.c.set.assert_any_call("grid_max", 5)
+        self.c.enable.assert_any_call("background")
+        self.c.disable.assert_called_with("other")
+        self.c.set_view.assert_called_once_with(list(range(18)))
+        self.assertIsNone(self.w.comparison)
+
+    def test_invalid_pair_no_changes(self):
+        self.prepare_pair()
+        for other in ["dre_item", "missing", "background"]:
+            with self.assertRaises(ValueError):
+                self.w.compare("dre_item", other)
+        self.c.set.assert_not_called()
+
+    def test_comparison_rollback(self):
+        self.prepare_pair()
+        self.c.zoom.side_effect = RuntimeError("zoom failed")
+        with self.assertRaises(RuntimeError):
+            self.w.compare("dre_item", "other")
+        self.assertIsNone(self.w.comparison)
+        self.c.set_view.assert_called_once_with(list(range(18)))
+        self.c.enable.assert_any_call("background")
+
+    def test_end_with_missing_object(self):
+        self.prepare_pair()
+        self.w.compare("other","dre_item")
+        self.c.get_names.side_effect = None
+        self.c.get_names.return_value = ["dre_item"]
+        self.c.set.reset_mock()
+        self.w.end_compare()
+        self.w.end_compare()
+        self.assertEqual(self.c.set.call_count, 3)
+
     def test_duplicate(self):
         self.w.add(self.f)
         self.c.load.assert_called_once()
